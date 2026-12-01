@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         static let collapsed = "collapsed"
         static let autoCollapseSeconds = "autoCollapseSeconds"
         static let hasShownWelcome = "hasShownWelcome"
+        static let hasSetUpLoginItem = "hasSetUpLoginItem"
     }
 
     private let defaults = UserDefaults.standard
@@ -58,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         render()
+        enableLaunchAtLoginOnFirstRun()
 
         if !defaults.bool(forKey: Key.hasShownWelcome) {
             defaults.set(true, forKey: Key.hasShownWelcome)
@@ -162,6 +164,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func setAutoCollapse(_ sender: NSMenuItem) {
         autoCollapseSeconds = sender.tag
         if !isCollapsed { setCollapsed(false) }  // restart the timer with the new value
+    }
+
+    /// Open at Login is on by default. This runs once, so if the user later turns it
+    /// off from the menu (or in System Settings), Tuck leaves that choice alone.
+    private func enableLaunchAtLoginOnFirstRun() {
+        guard !defaults.bool(forKey: Key.hasSetUpLoginItem) else { return }
+        if SMAppService.mainApp.status != .enabled {
+            do {
+                try SMAppService.mainApp.register()
+            } catch {
+                // Usually means Tuck isn't in an Applications folder yet. Try again next launch.
+                NSLog("Tuck: couldn't enable Open at Login: \(error.localizedDescription)")
+                return
+            }
+        }
+        defaults.set(true, forKey: Key.hasSetUpLoginItem)
     }
 
     @objc private func toggleLaunchAtLogin() {

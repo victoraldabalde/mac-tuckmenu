@@ -59,7 +59,9 @@ The first time you open Tuck, it shows a short how-to. Here's the same thing ste
 4. **Keep the important ones visible.** Hold ⌘ and drag icons you want to see all the time (Wi-Fi, Battery, a timer…) to the **right** of the line.
 5. **Collapse.** Click the arrow. Everything left of the line slides out of view and the arrow flips to `‹`.
 6. **Peek when you need something.** Click the arrow again to show the hidden icons, use what you need, then click to tuck them away.
-7. **Make it stick (optional).** Right-click the arrow and turn on **Open at Login**, and pick an **Auto-Hide** delay so the icons tuck themselves away after you peek.
+7. **Auto-hide (optional).** Right-click the arrow and pick an **Auto-Hide** delay so the icons tuck themselves away after you peek.
+
+Tuck turns on **Open at Login** the first time it runs, so it comes back after a restart or a macOS update. macOS may show a "Login item added" notification when that happens.
 
 Tips:
 
@@ -71,7 +73,7 @@ Tips:
 
 Right-click the arrow (or the line) for:
    - **Auto-Hide** — collapse again automatically 5, 10, 30 or 60 seconds after you expand
-   - **Open at Login** — start Tuck when you log in
+   - **Open at Login** — on by default; untick it if you'd rather start Tuck yourself
    - **How to Choose Hidden Icons…** — a quick reminder of the steps above
    - **Quit Tuck** — removes the arrow and line and shows every icon
 
@@ -93,7 +95,7 @@ Quit Tuck from its menu, then delete the app:
 rm -rf ~/Applications/Tuck.app
 ```
 
-If you turned on Open at Login, turn it off before deleting, or remove Tuck under System Settings → General → Login Items.
+Turn off Open at Login before deleting, or remove Tuck afterwards under System Settings → General → Login Items.
 
 ## How it works
 
