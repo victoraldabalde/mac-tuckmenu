@@ -8,9 +8,11 @@ Tuck adds two things to your menu bar: an arrow and a thin divider line `|`. Eve
 - Never moves other apps' icons and never changes system settings
 - Quit Tuck and every icon is visible again
 
+> **macOS 27 and later aren't supported.** macOS 27 changed how the menu bar lays out icons, and Tuck can no longer hide them there: they just slide further left and stay visible. On macOS 27, Tuck shows a short message, turns off Open at Login and quits. Use **System Settings → Menu Bar** instead to turn off the icons you don't need.
+
 ## Requirements
 
-- macOS 13 Ventura or later
+- macOS 13 Ventura through macOS 26
 - Swift 5.9 or later. Installing Xcode or just the Command Line Tools gives you this:
 
 ```bash
@@ -100,8 +102,6 @@ Turn off Open at Login before deleting, or remove Tuck afterwards under System S
 ## How it works
 
 The divider is a normal menu bar item. When you collapse, Tuck stretches it to be very wide, which pushes everything to its left off-screen. When you expand, it shrinks back to a thin line. Because macOS handles the layout, Tuck needs no special permissions.
-
-On macOS 27 and later, a menu bar item can't grow past the left end of the icon area. If it's too wide, macOS hides the item itself. So Tuck finds the widest divider that still fits the first time you collapse, and remembers it until your screen setup changes.
 
 ## License
 
