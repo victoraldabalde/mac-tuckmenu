@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         static let autoCollapseSeconds = "autoCollapseSeconds"
         static let hasShownWelcome = "hasShownWelcome"
         static let hasSetUpLoginItem = "hasSetUpLoginItem"
+        static let fittedWidth = "fittedWidth"
+        static let fittedLayout = "fittedLayout"
     }
 
     private let defaults = UserDefaults.standard
@@ -30,8 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // macOS 27 no longer lets a status item grow past the left end of the icon area.
     // Ask for too much and macOS moves the divider itself out of view instead of the
-    // icons to its left. So on macOS 27 Tuck searches for the widest divider that fits.
-    private let maxSearchWidth: CGFloat = 4_096
+    // icons to its left. So on macOS 27 Tuck searches once for the widest divider that
+    // fits, then remembers it for this screen setup so later collapses are instant.
     private var fitGeneration = 0
     private var anchorMaxX: CGFloat = 0
     private var windowPadding: CGFloat = 16
@@ -72,10 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         render()
         enableLaunchAtLoginOnFirstRun()
 
-        // The room left for icons depends on the frontmost app's menus and the screen.
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(layoutMayHaveChanged),
-            name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        // The room left for icons changes with the screen setup.
         NotificationCenter.default.addObserver(
             self, selector: #selector(layoutMayHaveChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -134,24 +133,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         toggleItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
     }
 
-    /// macOS 27: find the widest divider that still fits by binary search. A divider
-    /// that fits ends exactly where the thin one ended and pushes the icons to its left
-    /// out of view; one that is too wide gets moved out of view itself.
+    /// macOS 27: stretch the divider as far as it fits. A divider that fits ends exactly
+    /// where the thin one ended and pushes the icons to its left out of view; one that
+    /// is too wide gets moved out of view itself, so we never want to overshoot.
     private func fitCollapsedWidth() {
         fitGeneration += 1
-        searchWidth(low: dividerWidth, high: maxSearchWidth, generation: fitGeneration)
+        let generation = fitGeneration
+        let layout = layoutKey()
+
+        // Fast path: reuse the width found earlier for this exact screen setup.
+        let cached = CGFloat(defaults.double(forKey: Key.fittedWidth))
+        if cached > dividerWidth, defaults.string(forKey: Key.fittedLayout) == layout {
+            dividerItem.length = cached
+            waitForLayout(of: cached, generation: generation, triesLeft: 25) { [self] fits in
+                // Still fits: done. Otherwise the room shrank, so search below it.
+                if !fits { searchWidth(low: dividerWidth, high: cached, layout: layout, generation: generation) }
+            }
+            return
+        }
+
+        // The divider can never be wider than the distance to the screen's left edge.
+        let screenLeft = dividerItem.button?.window?.screen?.frame.minX ?? 0
+        let high = max(dividerWidth, anchorMaxX - screenLeft - windowPadding)
+        searchWidth(low: dividerWidth, high: high, layout: layout, generation: generation)
     }
 
-    private func searchWidth(low: CGFloat, high: CGFloat, generation: Int) {
+    /// Binary search for the widest length that fits, then remember it.
+    private func searchWidth(low: CGFloat, high: CGFloat, layout: String, generation: Int) {
         guard high - low > 4 else {
             dividerItem.length = low
+            defaults.set(Double(low), forKey: Key.fittedWidth)
+            defaults.set(layout, forKey: Key.fittedLayout)
             return
         }
         let mid = ((low + high) / 2).rounded()
         dividerItem.length = mid
         waitForLayout(of: mid, generation: generation, triesLeft: 25) { [self] fits in
-            searchWidth(low: fits ? mid : low, high: fits ? high : mid, generation: generation)
+            searchWidth(low: fits ? mid : low, high: fits ? high : mid, layout: layout, generation: generation)
         }
+    }
+
+    /// Identifies the screen setup and where the divider sits, which decide the room.
+    private func layoutKey() -> String {
+        let screen = dividerItem.button?.window?.screen?.frame ?? .zero
+        return "\(Int(anchorMaxX))|\(Int(screen.minX)),\(Int(screen.width))x\(Int(screen.height))"
     }
 
     /// macOS applies a new length asynchronously, sometimes after a few hundred ms.
