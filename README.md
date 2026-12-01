@@ -101,6 +101,8 @@ Turn off Open at Login before deleting, or remove Tuck afterwards under System S
 
 The divider is a normal menu bar item. When you collapse, Tuck stretches it to be very wide, which pushes everything to its left off-screen. When you expand, it shrinks back to a thin line. Because macOS handles the layout, Tuck needs no special permissions.
 
+On macOS 27 and later, a menu bar item can't grow past the left end of the icon area. If it's too wide, macOS hides the item itself. So Tuck finds the widest divider that still fits, and adjusts it when you switch apps or screens.
+
 ## License
 
 [MIT](LICENSE)

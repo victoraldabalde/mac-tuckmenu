@@ -28,6 +28,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let dividerWidth: CGFloat = 14
     private let collapsedWidth: CGFloat = 10_000
 
+    // macOS 27 no longer lets a status item grow past the left end of the icon area.
+    // Ask for too much and macOS moves the divider itself out of view instead of the
+    // icons to its left. So on macOS 27 Tuck searches for the widest divider that fits.
+    private let maxSearchWidth: CGFloat = 4_096
+    private var fitGeneration = 0
+    private var anchorMaxX: CGFloat = 0
+    private var windowPadding: CGFloat = 16
+    private static var needsFittedWidth: Bool {
+        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+    }
+
     private var isCollapsed = false
     private var autoCollapseSeconds: Int {
         get { defaults.integer(forKey: Key.autoCollapseSeconds) }
@@ -61,6 +72,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         render()
         enableLaunchAtLoginOnFirstRun()
 
+        // The room left for icons depends on the frontmost app's menus and the screen.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(layoutMayHaveChanged),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(layoutMayHaveChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
+
         if !defaults.bool(forKey: Key.hasShownWelcome) {
             defaults.set(true, forKey: Key.hasShownWelcome)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.showHowTo() }
@@ -84,9 +103,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        if collapsed && !isCollapsed, let frame = dividerItem.button?.window?.frame {
+            // Remember where the thin divider ends; the stretched one must end there too.
+            anchorMaxX = frame.maxX
+            windowPadding = frame.width - dividerItem.length
+        }
+
         isCollapsed = collapsed
         defaults.set(collapsed, forKey: Key.collapsed)
         render()
+        if collapsed && Self.needsFittedWidth { fitCollapsedWidth() }
 
         if !collapsed && autoCollapseSeconds > 0 {
             autoCollapseTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(autoCollapseSeconds), repeats: false) { [weak self] _ in
@@ -96,11 +122,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func render() {
-        dividerItem.length = isCollapsed ? collapsedWidth : dividerWidth
+        if !isCollapsed {
+            fitGeneration += 1  // cancel any fitting still in progress
+            dividerItem.length = dividerWidth
+        } else if !Self.needsFittedWidth {
+            dividerItem.length = collapsedWidth
+        }
         dividerItem.button?.image = isCollapsed ? nil : Self.dividerImage()
         let symbol = isCollapsed ? "chevron.left" : "chevron.right"
         let label = isCollapsed ? "Show hidden icons" : "Hide icons"
         toggleItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+    }
+
+    /// macOS 27: find the widest divider that still fits by binary search. A divider
+    /// that fits ends exactly where the thin one ended and pushes the icons to its left
+    /// out of view; one that is too wide gets moved out of view itself.
+    private func fitCollapsedWidth() {
+        fitGeneration += 1
+        searchWidth(low: dividerWidth, high: maxSearchWidth, generation: fitGeneration)
+    }
+
+    private func searchWidth(low: CGFloat, high: CGFloat, generation: Int) {
+        guard high - low > 4 else {
+            dividerItem.length = low
+            return
+        }
+        let mid = ((low + high) / 2).rounded()
+        dividerItem.length = mid
+        waitForLayout(of: mid, generation: generation, triesLeft: 25) { [self] fits in
+            searchWidth(low: fits ? mid : low, high: fits ? high : mid, generation: generation)
+        }
+    }
+
+    /// macOS applies a new length asynchronously, sometimes after a few hundred ms.
+    /// Wait until the divider's window reflects `length`, then report whether it fits
+    /// (ends exactly where the thin divider ended).
+    private func waitForLayout(of length: CGFloat, generation: Int, triesLeft: Int,
+                               _ done: @escaping @MainActor (Bool) -> Void) {
+        afterLayout(generation) { [self] in
+            guard let frame = dividerItem.button?.window?.frame else { return done(false) }
+            let applied = abs(frame.width - windowPadding - length) <= 1
+            if !applied && triesLeft > 0 {
+                waitForLayout(of: length, generation: generation, triesLeft: triesLeft - 1, done)
+            } else {
+                done(applied && abs(frame.maxX - anchorMaxX) <= 1)
+            }
+        }
+    }
+
+    private func afterLayout(_ generation: Int, _ work: @escaping @MainActor () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [self] in
+            MainActor.assumeIsolated {
+                guard generation == fitGeneration, isCollapsed else { return }
+                work()
+            }
+        }
+    }
+
+    @objc private func layoutMayHaveChanged() {
+        if isCollapsed && Self.needsFittedWidth { fitCollapsedWidth() }
     }
 
     private func dividerIsLeftOfToggle() -> Bool {
